@@ -29,6 +29,10 @@ from .catalog import load_cities, normalize_city
 from .gateway import MAX_PAGE_SIZE, GatewayClient, GatewayError
 from .models import HitchItem, parse_date, parse_int
 from .notify import Message, Notifier
+
+#: 顺风车在外部 H5 里没有稳定深链（列表页 301 回首页，仅 App 内 webview 可开），
+#: 这里给出能在手机浏览器直接打开的入口，落地后首页有「顺风车」风车按钮。
+ORDER_ENTRY = "https://m.zuche.com/html5/newversion/index.html?theme=dark"
 from .rules import ProfileSet, RuleSet, build_profiles
 from .store import (
     STATUS_AVAILABLE,
@@ -829,13 +833,16 @@ class Monitor:
                     md.append(f"> 📍 {it.pickup_dept or it.pickup_city} → {it.return_dept or it.return_city}")
                 if it.model_desc:
                     md.append(f"> 🚙 {it.model_desc}")
+                md.append(f"> 🛒 [去下单]({ORDER_ENTRY})")
                 md.append(f"> 🆔 {it.hitch_id}")
                 md.append("")
 
                 plain.append(
                     f"{idx}. {route} · {it.model_name} | {it.price}元"
-                    + (f"(原价{it.original_price})" if it.original_price else "")
+                    + (f"(原价{it.original_price},省{it.original_price - it.price}元)"
+                       if it.original_price and it.original_price > it.price else "")
                     + f" | {it.date_range()} {duration} | {it.hitch_id}"
+                    + (f" | 门店:{it.pickup_dept}" if it.pickup_dept else "")
                     + (f" | 订阅:{ev.profile}" if ev.profile else "")
                 )
                 rows.append(self._email_row(it, ev))
@@ -894,10 +901,29 @@ class Monitor:
         if ev.old_price and ev.old_price > item.price:
             drop = f'<span style="color:#1565c0;margin-left:8px;font-size:13px">↓ 原 {ev.old_price}</span>'
 
+        save = ""
+        if item.original_price and item.original_price > item.price:
+            saved = item.original_price - item.price
+            pct = round(saved * 100 / item.original_price)
+            save = (
+                f'<span style="background:#fff3e0;color:#e65100;font-size:12px;'
+                f'font-weight:600;padding:2px 8px;border-radius:999px;margin-left:8px">'
+                f"省 {saved} 元 · {pct}%</span>"
+            )
+
+        when = ""
+        if item.begin_date and item.end_date:
+            when = f"取 {item.begin_date:%m-%d} 10:00 · 还 {item.end_date:%m-%d} 10:00"
+            if item.days:
+                when += f" · 共 {item.days} 天"
+        elif item.date_range():
+            when = item.date_range()
+        elif item.limit_days:
+            when = f"租期限 {item.limit_days} 天"
+
         meta = " · ".join(
             x for x in [
-                item.date_range(),
-                f"{item.days} 天" if item.days else "",
+                when,
                 item.model_desc,
                 f"订阅 {ev.profile}" if ev.profile else "",
             ] if x
@@ -905,8 +931,8 @@ class Monitor:
         dept = ""
         if item.pickup_dept or item.return_dept:
             dept = (
-                f'<div style="color:#78909c;font-size:12px;margin-top:4px">'
-                f"📍 {esc(item.pickup_dept or item.pickup_city)} → "
+                f'<div style="color:#546e7a;font-size:12px;margin-top:6px">'
+                f"🏪 {esc(item.pickup_dept or item.pickup_city)} → "
                 f"{esc(item.return_dept or item.return_city)}</div>"
             )
 
@@ -923,10 +949,17 @@ class Monitor:
             </div>
             <div style="margin-top:8px">
               <span style="color:#e65100;font-weight:700;font-size:22px">{item.price}</span>
-              <span style="color:#e65100;font-size:13px"> 元</span>{orig}{drop}
+              <span style="color:#e65100;font-size:13px"> 元</span>{orig}{drop}{save}
             </div>
             <div style="color:#546e7a;font-size:13px;margin-top:6px">{esc(meta)}</div>
             {dept}
+            <div style="margin-top:12px">
+              <a href="{ORDER_ENTRY}" style="display:inline-block;background:#1a73e8;color:#fff;
+                 font-size:13px;font-weight:600;text-decoration:none;padding:8px 16px;border-radius:8px">
+                去下单 →
+              </a>
+              <span style="color:#90a4ae;font-size:12px;margin-left:8px">打开后点首页「顺风车」风车入口</span>
+            </div>
           </td></tr>
         </table>"""
 
@@ -944,8 +977,15 @@ class Monitor:
    </td></tr>
    <tr><td>{body}</td></tr>
    <tr><td style="padding:8px 4px 0;color:#90a4ae;font-size:12px;line-height:1.6">{esc(footer)}</td></tr>
+   <tr><td style="padding:4px 4px 0">
+     <a href="{ORDER_ENTRY}" style="display:inline-block;background:#0f172a;color:#fff;
+        font-size:13px;font-weight:600;text-decoration:none;padding:10px 18px;border-radius:9px">
+        打开顺风车页面 → 去下单
+     </a>
+     <span style="color:#90a4ae;font-size:12px;margin-left:8px">手机登录后即可选车</span>
+   </td></tr>
    <tr><td style="padding:8px 4px 0;color:#90a4ae;font-size:12px">
-     打开「神州租车」App → 首页「顺风车」按取还车城市搜索
+     也可直接打开「神州租车」App → 首页「顺风车」按取还车城市搜索
    </td></tr>
   </table>
  </td></tr>
