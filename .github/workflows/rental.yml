@@ -1,0 +1,139 @@
+name: 神州长租行情
+
+# 全城市（471 城）× 全车型 × 7/15/30 天，按省/直辖市分片跑。
+#
+# 分工：
+#   * 扫描：云端 32 个 cron job，每个带一个 shard（beijing / guangdong / …），
+#     只抓自己省的城市，产物写 dashboard/parts/<shard>.json，互不干扰、可并行；
+#     分片清单见 data/rental_shards.json。
+#   * 合并：mode=merge 的任务把 parts/*.json 合成 dashboard/rental.json。
+#   * 兜底：每天 UTC 04:40（北京 12:40）定时跑一次 merge，
+#     万一某个分片漏了，也不会把上一轮数据丢掉。
+#
+# 这里只提交数据，不发布 Pages；下一次 30 分钟监控会带上它发布。
+
+on:
+  schedule:
+    # UTC 04:40 = 北京 12:40，分片跑完后的兜底合并
+    - cron: "40 4 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: scan=抓分片（配合 shard），merge=合并分片，reset=清空长租数据
+        type: choice
+        options: [scan, merge, reset]
+        default: scan
+      shard:
+        description: 分片 id（见 data/rental_shards.json，如 beijing / guangdong）
+        type: string
+        default: ""
+
+# 分片之间必须能并行，所以 group 带上 shard
+concurrency:
+  group: szhitch-rental-${{ inputs.shard || 'merge' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  rental:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 抓取长租报价（分片或全量）
+        if: github.event_name != 'schedule' && (inputs.mode == 'scan' || inputs.mode == '')
+        env:
+          # 付费/自有代理池：Settings → Secrets 里加 SZHITCH_PROXIES
+          SZHITCH_PROXIES: ${{ secrets.SZHITCH_PROXIES }}
+          SHARD: ${{ inputs.shard }}
+        run: |
+          set -euo pipefail
+          if [ -n "${SHARD}" ]; then
+            PROV=$(python -c "import json,sys;d=json.load(open('data/rental_shards.json'));s=[x for x in d['shards'] if x['id']==sys.argv[1]];print(','.join(s[0]['provinces']) if s else '')" "$SHARD")
+            if [ -z "$PROV" ]; then
+              echo "::error::未知分片 $SHARD"
+              exit 1
+            fi
+            echo "分片 $SHARD → $PROV"
+            mkdir -p dashboard/parts
+            python main.py rentals --provinces "$PROV" --export "dashboard/parts/$SHARD.json"
+          else
+            echo "未指定分片，按全量跑"
+            python main.py rentals --export dashboard/rental.json
+          fi
+
+      - name: 清空长租数据
+        if: inputs.mode == 'reset'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -r -q --ignore-unmatch dashboard/parts dashboard/rental.json
+          if git diff --cached --quiet; then
+            echo "本来就没有长租数据"
+            exit 0
+          fi
+          git commit -m "chore: 清空长租数据，等待重跑 [skip ci]"
+          for i in 1 2 3 4 5; do
+            if git push origin HEAD:main; then
+              echo "已清空（第 $i 次）"
+              exit 0
+            fi
+            sleep $((i * 3))
+            git fetch origin main
+            git rebase --abort 2>/dev/null || true
+            git rebase origin/main
+          done
+          echo "::error::清空失败"
+          exit 1
+
+      - name: 合并分片
+        if: github.event_name == 'schedule' || inputs.mode == 'merge'
+        run: |
+          set -euo pipefail
+          if [ ! -d dashboard/parts ] || [ -z "$(ls -A dashboard/parts 2>/dev/null)" ]; then
+            echo "没有分片产物，跳过合并（保留上一份 rental.json）"
+            exit 0
+          fi
+          ls -1 dashboard/parts | head -40
+          python main.py rentals --merge dashboard/parts --min-cities 300 --export dashboard/rental.json
+
+      - name: 提交行情数据
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # 不能写成 git add a b：任一路径不存在会导致整条命令失败、什么都不入栈
+          if [ -d dashboard/parts ]; then git add -A dashboard/parts; fi
+          if [ -f dashboard/rental.json ]; then git add dashboard/rental.json; fi
+          if git diff --cached --quiet; then
+            echo "长租行情无变化"
+            exit 0
+          fi
+          git commit -m "chore: 更新长租行情 [skip ci]"
+          # 32 个分片会同时推 main，rebase 竞争必然发生，必须重试而不是静默失败
+          for i in 1 2 3 4 5; do
+            if git push origin HEAD:main; then
+              echo "推送成功（第 $i 次）"
+              exit 0
+            fi
+            echo "推送失败，$((i * 3))s 后重试（第 $i 次）"
+            sleep $((i * 3))
+            git fetch origin main
+            git rebase --abort 2>/dev/null || true
+            git rebase origin/main 2>/dev/null || {
+              echo "::error::rebase 冲突，放弃本轮提交"
+              exit 1
+            }
+          done
+          echo "::error::重试 5 次仍无法推送"
+          exit 1
