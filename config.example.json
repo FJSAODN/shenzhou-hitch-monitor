@@ -1,0 +1,144 @@
+{
+  "poll": {
+    "interval_seconds": 14400,
+    "page_size": 200,
+    "max_pages": 30,
+    "min_request_interval": 1.2,
+    "timeout": 20,
+    "retries": 3
+  },
+  "source": {
+    "pickup_city_id": null,
+    "return_city_id": null
+  },
+  "watch": {
+    "pickup_cities": [],
+    "return_cities": [],
+    "any_cities": [],
+    "routes": [],
+    "brands": [],
+    "exclude_brands": [],
+    "models": [],
+    "exclude_models": [],
+    "max_price": 200,
+    "min_price": null,
+    "max_price_per_day": null,
+    "only_special": false,
+    "special_price": 100,
+    "min_days": null,
+    "max_days": null,
+    "date_from": null,
+    "date_to": null
+  },
+  "watch_profiles": [
+    {
+      "name": "成都出发",
+      "enabled": true,
+      "pickup_cities": [
+        "成都"
+      ],
+      "max_price": 100
+    },
+    {
+      "name": "回丽江/三亚",
+      "enabled": true,
+      "routes": [
+        "*→丽江",
+        "*→三亚"
+      ],
+      "brands": [
+        "宝马",
+        "奔驰",
+        "奥迪",
+        "沃尔沃",
+        "理想",
+        "问界"
+      ]
+    },
+    {
+      "name": "豪车随便开",
+      "enabled": false,
+      "brands": [
+        "保时捷",
+        "路虎",
+        "玛莎拉蒂"
+      ],
+      "max_price": 200
+    }
+  ],
+  "rental": {
+    "enabled": true,
+    "periods": [
+      7,
+      15,
+      30
+    ],
+    "cities": [],
+    "pickup_offset_days": 1,
+    "min_request_interval": 0.3,
+    "timeout": 20,
+    "retries": 2,
+    "full_scan": true,
+    "workers": 4,
+    "save_every": 25,
+    "pricing_mode": "list_reference",
+    "calendar_verify_per_city": 3
+  },
+  "behavior": {
+    "first_run": "silent",
+    "notify_new": true,
+    "notify_relisted": true,
+    "notify_price_drop": true,
+    "notify_locked": true,
+    "notify_closed": false,
+    "notify_expired": false,
+    "probe_missing_limit": 15,
+    "verify_missing": true,
+    "verify_missing_limit": 40,
+    "confirm_absence_passes": 2,
+    "prune_expired_days": 7,
+    "enrich_detail": true,
+    "detail_limit": 10,
+    "dashboard_enrich_limit": 40,
+    "max_items_per_message": 8,
+    "prune_days": 30
+  },
+  "notify": {
+    "console": true,
+    "wecom_webhook": "",
+    "feishu_webhook": "",
+    "feishu_secret": "",
+    "dingtalk_webhook": "",
+    "dingtalk_secret": "",
+    "bark_key": "",
+    "serverchan_key": "",
+    "webhook_url": "",
+    "smtp": null
+  },
+  "storage": {
+    "type": "sqlite",
+    "path": "data/state.db"
+  },
+  "subscribe": {
+    "enabled": true,
+    "backend_url": "",
+    "repo": "",
+    "comment_alerts": true
+  },
+  "proxy": {
+    "enabled": true,
+    "free": true,
+    "free_limit": 120,
+    "min_pool": 6,
+    "check_workers": 40,
+    "check_timeout": 8,
+    "cooldown_sec": 180,
+    "max_fail": 2,
+    "cache": true,
+    "paid": {
+      "env": "SZHITCH_PROXIES",
+      "file_env": "SZHITCH_PROXY_FILE",
+      "note": "付费代理池：配置环境变量后自动优先使用，免费池只做兜底"
+    }
+  }
+}
